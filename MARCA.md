@@ -15,6 +15,9 @@ O código modificado fica público aqui, na branch `marca`.
   `acesso::verificar(token)`. Recusa com `PunchHoleResponse.other_failure` ou
   `RelayResponse.refuse_reason`, que o programa mostra ao técnico.
 - `src/main.rs`: chama `acesso::iniciar()`.
+- `src/troca_chave.rs` (novo) e `handle_listener_inner`: a conexão TCP na porta 21116 abre com a
+  troca de chave assinada (esquema original, versão 0). O programa logado só manda o token depois
+  dela; quem não quer cifrar ignora a mensagem e segue em claro.
 - `Dockerfile.marca`: imagem com `hbbs` e `hbbr` deste fork.
 
 O computador atendido (que só recebe conexões) nunca precisa de login.

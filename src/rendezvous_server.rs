@@ -51,7 +51,8 @@ const REG_TIMEOUT: i64 = 30_000;
 type TcpStreamSink = SplitSink<Framed<TcpStream, BytesCodec>, Bytes>;
 type WsSink = SplitSink<tokio_tungstenite::WebSocketStream<TcpStream>, tungstenite::Message>;
 enum Sink {
-    TcpStream(TcpStreamSink),
+    /// Com a chave da conexão quando o programa fez a troca de chave (ver `troca_chave`).
+    TcpStream(TcpStreamSink, Option<hbb_common::tcp::Encrypt>),
     Ws(WsSink),
 }
 type Sender = mpsc::UnboundedSender<Data>;
@@ -948,7 +949,11 @@ impl RendezvousServer {
         if let Some(sink) = sink.as_mut() {
             if let Ok(bytes) = msg.write_to_bytes() {
                 match sink {
-                    Sink::TcpStream(s) => {
+                    Sink::TcpStream(s, cifra) => {
+                        let bytes = match cifra.as_mut() {
+                            Some(c) => c.enc(&bytes),
+                            None => bytes,
+                        };
                         allow_err!(s.send(Bytes::from(bytes)).await);
                     }
                     Sink::Ws(ws) => {
@@ -1328,9 +1333,45 @@ impl RendezvousServer {
         } else {
             let mut framed = Framed::new(stream, BytesCodec::new());
             framed.codec_mut().set_max_packet_length(*MAX_MESSAGE);
-            let (a, mut b) = framed.split();
-            sink = Some(Sink::TcpStream(a));
-            while let Ok(Some(Ok(bytes))) = timeout(30_000, b.next()).await {
+            let (mut a, mut b) = framed.split();
+            // Acesso Remoto: abre com a troca de chave; o programa logado só manda o token
+            // depois dela. Quem não quer cifrar ignora a mensagem e segue em claro.
+            let mut decifra: Option<hbb_common::tcp::Encrypt> = None;
+            let mut cifra: Option<hbb_common::tcp::Encrypt> = None;
+            let mut pendente: Option<BytesMut> = None;
+            if let Some(sk) = self.inner.sk.as_ref() {
+                let (inicial, nossa_sk) = crate::troca_chave::mensagem_inicial(sk);
+                a.send(Bytes::from(inicial.write_to_bytes()?)).await?;
+                match timeout(30_000, b.next()).await {
+                    Ok(Some(Ok(bytes))) => {
+                        let chave = RendezvousMessage::parse_from_bytes(&bytes)
+                            .ok()
+                            .and_then(|m| crate::troca_chave::concluir(&m, &nossa_sk));
+                        match chave {
+                            Some(k) => {
+                                decifra = Some(hbb_common::tcp::Encrypt::new(k.clone()));
+                                cifra = Some(hbb_common::tcp::Encrypt::new(k));
+                            }
+                            None => pendente = Some(bytes),
+                        }
+                    }
+                    _ => return Ok(()),
+                }
+            }
+            sink = Some(Sink::TcpStream(a, cifra));
+            let mut seguir = true;
+            if let Some(bytes) = pendente {
+                seguir = self.handle_tcp(&bytes, &mut sink, addr, key, ws).await;
+            }
+            while seguir {
+                let Ok(Some(Ok(mut bytes))) = timeout(30_000, b.next()).await else {
+                    break;
+                };
+                if let Some(d) = decifra.as_mut() {
+                    if d.dec(&mut bytes).is_err() {
+                        break;
+                    }
+                }
                 if !self.handle_tcp(&bytes, &mut sink, addr, key, ws).await {
                     break;
                 }
