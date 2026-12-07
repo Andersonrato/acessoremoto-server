@@ -1,0 +1,13 @@
+# Acesso Remoto: hbbs/hbbr do fork (ver MARCA.md).
+# Uso: docker build -f Dockerfile.marca -t acessoremoto-server .
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release --bin hbbs --bin hbbr
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/target/release/hbbs /src/target/release/hbbr /usr/bin/
+# mesma pasta de dados da imagem oficial (id_ed25519, db_v2.sqlite3)
+WORKDIR /root
