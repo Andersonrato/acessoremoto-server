@@ -603,7 +603,7 @@ impl RendezvousServer {
                     if let Some(sink) = sink.take() {
                         self.tcp_punch.lock().await.insert(try_into_v4(addr), sink);
                     }
-                    if let Err(motivo) = crate::acesso::verificar(&rf.token) {
+                    if let Err(motivo) = crate::acesso::verificar(&rf.token).await {
                         log::info!("Acesso: RequestRelay de {} para {} recusado: {}", addr, rf.id, motivo);
                         let mut msg_out = RendezvousMessage::new();
                         msg_out.set_relay_response(RelayResponse {
@@ -813,7 +813,7 @@ impl RendezvousServer {
             });
             return Ok((msg_out, None));
         }
-        if let Err(motivo) = crate::acesso::verificar(&ph.token) {
+        if let Err(motivo) = crate::acesso::verificar(&ph.token).await {
             log::info!("Acesso: PunchHoleRequest de {} para {} recusado: {}", addr, ph.id, motivo);
             let mut msg_out = RendezvousMessage::new();
             msg_out.set_punch_hole_response(PunchHoleResponse {
