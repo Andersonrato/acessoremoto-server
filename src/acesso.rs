@@ -11,7 +11,9 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 pub const MSG_SEM_LOGIN: &str = "Entre na sua conta para conectar (Configurações → Conta).";
-pub const MSG_DESLIGADO: &str = "Seu acesso está desligado. Fale com o fornecedor do programa.";
+/// Token fora da lista: o técnico entrou em outro PC (o login novo apaga a sessão anterior)
+/// ou foi desligado no painel. Ao entrar de novo, o painel diz qual dos dois.
+pub const MSG_DESLIGADO: &str = "Sua sessão terminou: você entrou em outro computador ou seu acesso foi desligado. Entre na sua conta de novo (Configurações → Conta).";
 pub const MSG_INDISPONIVEL: &str =
     "Servidor de contas indisponível. Tente de novo em alguns instantes.";
 
@@ -146,6 +148,17 @@ mod tests {
             sha256_hex("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn token_fora_da_lista_explica_os_dois_casos() {
+        // O hbbs não distingue token substituído (login em outro PC) de técnico desligado.
+        let a = com(&["x"]);
+        let msg = a.decisao("tok-velho").unwrap_err();
+        assert!(msg.contains("outro computador"), "{msg}");
+        assert!(msg.contains("desligado"), "{msg}");
+        // O programa (branding, src/client.rs) não tenta de novo quando vê este trecho.
+        assert!(msg.contains("Entre na sua conta"), "{msg}");
     }
 
     #[test]
